@@ -1,0 +1,9 @@
+pub mod commit_panel;
+pub mod components;
+pub mod diff_view;
+pub mod history_view;
+pub mod layout;
+pub mod modals;
+pub mod sidebar;
+pub mod theme;
+pub mod top_bar;
