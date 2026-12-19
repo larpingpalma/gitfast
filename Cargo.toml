@@ -1,6 +1,10 @@
+[workspace]
+members = [".", "installer"]
+resolver = "3"
+
 [package]
 name = "gitfast"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "GPL-3.0-only"
 description = "Fast, lightweight native Rust/GPUI desktop Git client"

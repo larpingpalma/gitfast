@@ -25,6 +25,9 @@ use crate::state::{
 };
 use crate::ui::components::text_input::{TextInput, TextInputEvent, bind_text_input_keys};
 use crate::ui::layout::render_layout;
+use crate::updater::{
+    UpdateInfo, check_for_update, download_and_launch_installer, is_managed_install,
+};
 
 const DEFAULT_COMMIT_LIMIT: usize = 200;
 
@@ -151,7 +154,58 @@ impl GitFastApp {
             app.open_repository(path, cx);
         }
 
+        if is_managed_install() {
+            app.check_for_updates_background(cx);
+        }
+
         app
+    }
+
+    fn check_for_updates_background(&mut self, cx: &mut Context<Self>) {
+        let bg = cx.background_executor().clone();
+        cx.spawn(async move |this, cx| {
+            let res = bg.spawn(async move { check_for_update() }).await;
+            if let Ok(Some(info)) = res {
+                let _ = this.update(cx, |this, cx| {
+                    if this.modal == ActiveModal::None {
+                        this.modal = ActiveModal::UpdateAvailable(info);
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub fn install_available_update(&mut self, info: UpdateInfo, cx: &mut Context<Self>) {
+        if self.busy.is_some() {
+            return;
+        }
+        self.close_modal(cx);
+        self.busy = Some(format!("Downloading gitfast v{}…", info.version));
+        self.banner = None;
+        cx.notify();
+
+        let bg = cx.background_executor().clone();
+        cx.spawn(async move |this, cx| {
+            let res = bg
+                .spawn(async move { download_and_launch_installer(&info) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.busy = None;
+                match res {
+                    Ok(()) => {
+                        // Exit gitfast cleanly so the setup wizard can replace the binary and relaunch.
+                        cx.quit();
+                    }
+                    Err(err) => {
+                        this.banner = Some(Banner::Error(err));
+                        cx.notify();
+                    }
+                }
+            });
+        })
+        .detach();
     }
 
     pub fn set_error_banner(&mut self, msg: impl Into<String>, cx: &mut Context<Self>) {

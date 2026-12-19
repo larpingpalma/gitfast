@@ -6,6 +6,7 @@ mod config;
 mod git;
 mod state;
 mod ui;
+mod updater;
 
 use std::path::PathBuf;
 

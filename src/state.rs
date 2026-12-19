@@ -6,6 +6,7 @@ use crate::git::diff::{DiffScope, FileDiff};
 use crate::git::log::{ChangesetData, Commit};
 use crate::git::remote::Remote;
 use crate::git::status::StatusResult;
+use crate::updater::UpdateInfo;
 
 /// Active left-sidebar view tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +28,7 @@ pub enum ActiveModal {
     RenameBranch { old_name: String },
     DeleteBranch { branch_name: String },
     AddRemote,
+    UpdateAvailable(UpdateInfo),
 }
 
 /// Currently selected file in the Changes sidebar.

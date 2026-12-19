@@ -41,9 +41,17 @@ Built natively in Rust on top of [GPUI](https://gpui.rs), `gitfast` delivers a c
 
 ## Install
 
-### Windows installer (recommended)
+### Pre-built installers & binaries (recommended)
 
-Download **`gitfast-setup-0.1.0-x64.exe`** (or the standalone portable `gitfast.exe`) from the [Releases](https://github.com/larpingpalma/gitfast/releases) page. The lightweight installer installs `gitfast` per-user into `%LOCALAPPDATA%\Programs\gitfast`, adds Start Menu & Desktop shortcuts, adds `gitfast` to your user `PATH`, and registers a clean entry in **Windows Settings → Apps** for one-click uninstall — no admin privileges required.
+Download the release for your platform from the [Releases](https://github.com/larpingpalma/gitfast/releases) page:
+
+| Platform | Setup Wizard (with auto-updates) | Portable / Standalone |
+|---|---|---|
+| **Windows (x64)** | `gitfast-setup-<ver>-windows-x64.exe` | `gitfast-<ver>-windows-x64-portable.exe` |
+| **Linux (x64)** | `gitfast-setup-<ver>-linux-x64.AppImage` | `gitfast-<ver>-linux-x64.AppImage`, `gitfast-<ver>-linux-x64` |
+| **macOS (arm64 / x64)** | `gitfast-setup-<ver>-macos-arm64.dmg`, `gitfast-setup-<ver>-macos-x64.dmg` | `gitfast-<ver>-macos-arm64`, `gitfast-<ver>-macos-x64` |
+
+Installations created by the **Setup Wizard** install per-user (no admin/root required), configure shortcuts, `PATH`, and an uninstaller, and automatically check GitHub Releases on startup — prompting you before downloading and running the matching installer for your OS. Portable binaries never perform update checks.
 
 ### Build from source
 

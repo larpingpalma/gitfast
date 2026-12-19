@@ -5,6 +5,7 @@ use crate::git::branches::{BranchType, sanitize_branch_name};
 use crate::state::ActiveModal;
 use crate::ui::components::icon::{Icon, octicon, octicon_sized};
 use crate::ui::theme;
+use crate::updater::{CURRENT_VERSION, UpdateInfo};
 
 /// Render the active modal dialog or dropdown picker overlay, if any.
 pub fn render_modal_overlay(app: &GitFastApp, cx: &mut Context<GitFastApp>) -> Option<AnyElement> {
@@ -27,6 +28,7 @@ pub fn render_modal_overlay(app: &GitFastApp, cx: &mut Context<GitFastApp>) -> O
             render_delete_branch_modal(branch_name.clone(), cx)
         }
         ActiveModal::AddRemote => render_add_remote_modal(app, cx),
+        ActiveModal::UpdateAvailable(info) => render_update_available_modal(info.clone(), cx),
     };
 
     Some(
@@ -789,6 +791,86 @@ fn render_add_remote_modal(app: &GitFastApp, cx: &mut Context<GitFastApp>) -> An
                 ),
         )
         .into_any_element()
+}
+
+fn render_update_available_modal(info: UpdateInfo, cx: &mut Context<GitFastApp>) -> AnyElement {
+    let notes_preview: String = info
+        .notes
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .take(6)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let size_mb = if info.asset_size > 0 {
+        format!("{:.1} MB", info.asset_size as f64 / (1024.0 * 1024.0))
+    } else {
+        "installer".to_string()
+    };
+    let info_for_click = info.clone();
+
+    modal_shell(
+        format!("Update Available — gitfast v{}", info.version),
+        480.0,
+        cx,
+    )
+    .child(
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .p(px(14.0))
+            .child(
+                div()
+                    .text_size(px(12.5))
+                    .text_color(theme::text_primary())
+                    .child(format!(
+                        "A new version of gitfast is available (v{CURRENT_VERSION} → v{}).",
+                        info.version
+                    )),
+            )
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .font_family(theme::mono_font())
+                    .text_color(theme::text_secondary())
+                    .child(format!("Package: {} ({size_mb})", info.asset_name)),
+            )
+            .when(!notes_preview.is_empty(), |el| {
+                el.child(
+                    div()
+                        .p(px(8.0))
+                        .rounded(px(4.0))
+                        .bg(theme::bg_toolbar())
+                        .border_1()
+                        .border_color(theme::border())
+                        .text_size(px(11.5))
+                        .text_color(theme::text_secondary())
+                        .child(notes_preview),
+                )
+            })
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(px(8.0))
+                    .pt(px(6.0))
+                    .child(modal_btn(
+                        "update-later-btn",
+                        "Later",
+                        false,
+                        cx.listener(|this, _, _, cx| this.close_modal(cx)),
+                    ))
+                    .child(modal_btn(
+                        "update-now-btn",
+                        "Update Now",
+                        true,
+                        cx.listener(move |this, _, _, cx| {
+                            this.install_available_update(info_for_click.clone(), cx);
+                        }),
+                    )),
+            ),
+    )
+    .into_any_element()
 }
 
 fn render_delete_branch_modal(branch_name: String, cx: &mut Context<GitFastApp>) -> AnyElement {

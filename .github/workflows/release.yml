@@ -1,0 +1,256 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (e.g. v0.2.0)'
+        required: true
+        default: 'v0.2.0'
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Determine version
+        id: ver
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          $ver = $tag.TrimStart('v')
+          echo "tag=$tag" >> $env:GITHUB_OUTPUT
+          echo "version=$ver" >> $env:GITHUB_OUTPUT
+
+      - name: Build gitfast & GPUI setup wizard (Windows x64)
+        shell: pwsh
+        run: |
+          cargo build --release --package gitfast
+          cargo build --release --package gitfast-setup
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target\release\gitfast-setup.exe "dist\gitfast-setup-$($env:VER)-windows-x64.exe"
+          Copy-Item target\release\gitfast.exe "dist\gitfast-$($env:VER)-windows-x64-portable.exe"
+        env:
+          VER: ${{ steps.ver.outputs.version }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: dist/*
+
+  build-linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install Linux GPUI & AppImage build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libx11-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libvulkan-dev libfontconfig1-dev \
+            libfreetype-dev libasound2-dev pkg-config file curl
+          curl -fsSL -o appimagetool \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+
+      - name: Determine version
+        id: ver
+        run: |
+          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Build gitfast & GPUI setup wizard (Linux x64)
+        run: |
+          cargo build --release --package gitfast
+          GITFAST_PAYLOAD_PATH="$(pwd)/target/release/gitfast" \
+            cargo build --release --package gitfast-setup
+
+      - name: Package AppImages & raw binary
+        env:
+          VER: ${{ steps.ver.outputs.version }}
+          ARCH: x86_64
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          mkdir -p dist
+
+          # 1. Raw standalone Linux binary
+          cp target/release/gitfast "dist/gitfast-${VER}-linux-x64"
+          chmod +x "dist/gitfast-${VER}-linux-x64"
+
+          # 2. Portable AppImage (gitfast)
+          mkdir -p AppDir/usr/bin
+          cp target/release/gitfast AppDir/usr/bin/gitfast
+          cp assets/icon.png AppDir/gitfast.png
+          cat > AppDir/gitfast.desktop << 'EOF'
+          [Desktop Entry]
+          Name=gitfast
+          Comment=Fast native Git desktop client
+          Exec=gitfast %f
+          Icon=gitfast
+          Type=Application
+          Categories=Development;RevisionControl;
+          EOF
+          cat > AppDir/AppRun << 'EOF'
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          exec "$HERE/usr/bin/gitfast" "$@"
+          EOF
+          chmod +x AppDir/AppRun
+          ./appimagetool AppDir "dist/gitfast-${VER}-linux-x64.AppImage"
+
+          # 3. Setup Wizard AppImage (gitfast-setup)
+          mkdir -p SetupAppDir/usr/bin
+          cp target/release/gitfast-setup SetupAppDir/usr/bin/gitfast-setup
+          cp assets/icon.png SetupAppDir/gitfast-setup.png
+          cat > SetupAppDir/gitfast-setup.desktop << 'EOF'
+          [Desktop Entry]
+          Name=gitfast Setup
+          Comment=Install or update gitfast
+          Exec=gitfast-setup
+          Icon=gitfast-setup
+          Type=Application
+          Categories=Utility;
+          EOF
+          cat > SetupAppDir/AppRun << 'EOF'
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          exec "$HERE/usr/bin/gitfast-setup" "$@"
+          EOF
+          chmod +x SetupAppDir/AppRun
+          ./appimagetool SetupAppDir "dist/gitfast-setup-${VER}-linux-x64.AppImage"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: dist/*
+
+  build-macos:
+    runs-on: macos-14
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            arch: arm64
+          - target: x86_64-apple-darwin
+            arch: x64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Determine version
+        id: ver
+        run: |
+          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Build gitfast & GPUI setup wizard (macOS ${{ matrix.arch }})
+        run: |
+          cargo build --release --target ${{ matrix.target }} --package gitfast
+          GITFAST_PAYLOAD_PATH="$(pwd)/target/${{ matrix.target }}/release/gitfast" \
+            cargo build --release --target ${{ matrix.target }} --package gitfast-setup
+
+      - name: Package macOS Setup DMG & standalone binary
+        env:
+          VER: ${{ steps.ver.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          mkdir -p dist dmg_stage/gitfast-setup.app/Contents/MacOS dmg_stage/gitfast-setup.app/Contents/Resources
+
+          # 1. Standalone macOS binary
+          cp "target/${TARGET}/release/gitfast" "dist/gitfast-${VER}-macos-${ARCH}"
+          chmod +x "dist/gitfast-${VER}-macos-${ARCH}"
+
+          # 2. Build macOS .icns icon from assets/icon.png
+          mkdir -p icon.iconset
+          for sz in 16 32 64 128 256; do
+            sips -z $sz $sz assets/icon.png --out "icon.iconset/icon_${sz}x${sz}.png" >/dev/null
+          done
+          cp icon.iconset/icon_32x32.png icon.iconset/icon_16x16@2x.png
+          cp icon.iconset/icon_64x64.png icon.iconset/icon_32x32@2x.png
+          cp icon.iconset/icon_256x256.png icon.iconset/icon_128x128@2x.png
+          iconutil -c icns icon.iconset -o dmg_stage/gitfast-setup.app/Contents/Resources/AppIcon.icns
+
+          # 3. Assemble gitfast-setup.app & DMG
+          cp "target/${TARGET}/release/gitfast-setup" dmg_stage/gitfast-setup.app/Contents/MacOS/gitfast-setup
+          chmod +x dmg_stage/gitfast-setup.app/Contents/MacOS/gitfast-setup
+          cat > dmg_stage/gitfast-setup.app/Contents/Info.plist << EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>gitfast Setup</string>
+            <key>CFBundleDisplayName</key><string>gitfast Setup</string>
+            <key>CFBundleIdentifier</key><string>io.github.larpingpalma.gitfast.setup</string>
+            <key>CFBundleVersion</key><string>${VER}</string>
+            <key>CFBundleShortVersionString</key><string>${VER}</string>
+            <key>CFBundleExecutable</key><string>gitfast-setup</string>
+            <key>CFBundleIconFile</key><string>AppIcon</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          EOF
+          hdiutil create -volname "gitfast Setup ${VER}" -srcfolder dmg_stage -ov -format UDZO \
+            "dist/gitfast-setup-${VER}-macos-${ARCH}.dmg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-${{ matrix.arch }}
+          path: dist/*
+
+  publish-release:
+    needs: [build-windows, build-linux, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          VER="${TAG#v}"
+          NOTES="## gitfast ${TAG}
+
+          ### Setup Wizards (recommended — includes automatic release updates)
+          - **Windows (x64)**: \`gitfast-setup-${VER}-windows-x64.exe\`
+          - **Linux (x64 AppImage)**: \`gitfast-setup-${VER}-linux-x64.AppImage\`
+          - **macOS (Apple Silicon / Intel)**: \`gitfast-setup-${VER}-macos-arm64.dmg\` / \`gitfast-setup-${VER}-macos-x64.dmg\`
+
+          ### Portable / Standalone Binaries
+          - **Windows (x64)**: \`gitfast-${VER}-windows-x64-portable.exe\`
+          - **Linux (x64)**: \`gitfast-${VER}-linux-x64.AppImage\` & \`gitfast-${VER}-linux-x64\`
+          - **macOS (arm64 / x64)**: \`gitfast-${VER}-macos-arm64\` / \`gitfast-${VER}-macos-x64\`"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" artifacts/* --clobber
+            gh release edit "$TAG" --title "gitfast ${TAG}" --notes "$NOTES"
+          else
+            gh release create "$TAG" artifacts/* --title "gitfast ${TAG}" --notes "$NOTES"
+          fi
