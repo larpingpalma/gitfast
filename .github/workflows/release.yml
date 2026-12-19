@@ -141,7 +141,7 @@ jobs:
           path: dist/*
 
   build-macos:
-    runs-on: macos-14
+    runs-on: macos-latest
     strategy:
       fail-fast: false
       matrix:
@@ -222,6 +222,7 @@ jobs:
 
   publish-release:
     needs: [build-windows, build-linux, build-macos]
+    if: always() && (needs.build-windows.result == 'success' || needs.build-linux.result == 'success' || needs.build-macos.result == 'success')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
