@@ -180,7 +180,7 @@ pub fn check_for_update() -> Result<Option<UpdateInfo>, String> {
     }))
 }
 
-/// Download the matching OS setup installer to a temporary path and launch it with `--auto-update`.
+/// Download the matching OS setup installer to a temporary path and launch it in update mode.
 pub fn download_and_launch_installer(info: &UpdateInfo) -> Result<(), String> {
     let temp_dir = env::temp_dir().join("gitfast-update");
     fs::create_dir_all(&temp_dir)
@@ -223,8 +223,10 @@ pub fn download_and_launch_installer(info: &UpdateInfo) -> Result<(), String> {
 
 #[cfg(target_os = "windows")]
 fn launch_downloaded_installer(installer_path: &PathBuf) -> Result<(), String> {
+    // Windows installer is built with NSIS: `/S` performs a silent upgrade
+    // and `/LAUNCH` instructs `.onInstSuccess` to relaunch gitfast once finished.
     Command::new(installer_path)
-        .arg("--auto-update")
+        .args(["/S", "/LAUNCH"])
         .spawn()
         .map_err(|e| format!("Failed to launch update installer: {e}"))?;
     Ok(())

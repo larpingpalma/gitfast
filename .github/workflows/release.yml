@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish (e.g. v0.2.0)'
+        description: 'Release tag to publish (e.g. v0.2.1)'
         required: true
-        default: 'v0.2.0'
+        default: 'v0.2.1'
 
 permissions:
   contents: write
@@ -34,14 +34,42 @@ jobs:
           echo "tag=$tag" >> $env:GITHUB_OUTPUT
           echo "version=$ver" >> $env:GITHUB_OUTPUT
 
-      - name: Build gitfast & GPUI setup wizard (Windows x64)
+      - name: Build gitfast & NSIS Windows Setup (Windows x64)
         shell: pwsh
         run: |
           cargo build --release --package gitfast
-          cargo build --release --package gitfast-setup
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item target\release\gitfast-setup.exe "dist\gitfast-setup-$($env:VER)-windows-x64.exe"
           Copy-Item target\release\gitfast.exe "dist\gitfast-$($env:VER)-windows-x64-portable.exe"
+
+          $makensis = Get-Command makensis.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $makensis -and (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe")) {
+            $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
+          }
+          if (-not $makensis) {
+            choco install nsis -y --no-progress
+            $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
+          }
+
+          $coreVer = ($env:VER -split '[-+]')[0]
+          $parts = $coreVer -split '\.'
+          while ($parts.Count -lt 4) { $parts += '0' }
+          $viVer = ($parts[0..3] -join '.')
+
+          $repoRoot = (Get-Location).Path
+          $exePath = Join-Path $repoRoot "target\release\gitfast.exe"
+          $iconPath = Join-Path $repoRoot "assets\icon.ico"
+          $licensePath = Join-Path $repoRoot "LICENSE"
+          $outFile = Join-Path $repoRoot "dist\gitfast-setup-$($env:VER)-windows-x64.exe"
+
+          & $makensis /V3 `
+            "/DVERSION=$($env:VER)" `
+            "/DVI_VERSION=$viVer" `
+            "/DEXE_PATH=$exePath" `
+            "/DICON_PATH=$iconPath" `
+            "/DLICENSE_PATH=$licensePath" `
+            "/DOUT_FILE=$outFile" `
+            "installer\windows\gitfast.nsi"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         env:
           VER: ${{ steps.ver.outputs.version }}
 

@@ -104,7 +104,7 @@ The test suite verifies porcelain v2 status parsing (including detached and unbo
 ├── assets/
 │   ├── icon.png / icon.ico     Original gitfast application icon
 │   └── icons/                  Embedded 16px Primer Octicon SVGs
-├── installer/                  Lightweight native Rust Windows setup & uninstaller
+├── installer/                  Windows NSIS setup script & Linux/macOS setup wizard
 └── src/
     ├── main.rs                 GPUI application entry point and window creation
     ├── app.rs                  Root view, keyboard actions and background task dispatch
